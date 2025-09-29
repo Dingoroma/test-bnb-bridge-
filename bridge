@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract BNBBridge {
+    address public owner;
+    mapping(bytes32 => bool) public processedWithdrawals;
+
+    event Locked(address indexed user, uint256 amount, string targetAddress, uint256 timestamp);
+    event Unlocked(address indexed user, uint256 amount, bytes32 transferId, uint256 timestamp);
+
+    modifier onlyOwner() {
+        require(msg.sender == owner, "Not bridge owner");
+        _;
+    }
+
+    constructor() {
+        owner = msg.sender;
+    }
+
+    // Users lock BNB to bridge to another chain
+    function lock(string calldata targetAddress) external payable {
+        require(msg.value > 0, "No BNB sent");
+        emit Locked(msg.sender, msg.value, targetAddress, block.timestamp);
+        // In real bridge: off-chain relayer listens for this event
+    }
+
+    // Owner unlocks BNB after proof of burn on other chain
+    function unlock(address payable user, uint256 amount, bytes32 transferId) external onlyOwner {
+        require(!processedWithdrawals[transferId], "Already processed");
+        processedWithdrawals[transferId] = true;
+        (bool sent, ) = user.call{value: amount}("");
+        require(sent, "BNB transfer failed");
+        emit Unlocked(user, amount, transferId, block.timestamp);
+    }
+
+    // Emergency withdraw (owner only)
+    function emergencyWithdraw(address payable to, uint256 amount) external onlyOwner {
+        (bool sent, ) = to.call{value: amount}("");
+        require(sent, "BNB transfer failed");
+    }
+
+    receive() external payable {}
+}
